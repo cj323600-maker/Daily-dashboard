@@ -195,5 +195,18 @@
         "repo": "cj323600-maker/report-plugin-dashboard"
       }
     }
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 20,
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/kaa_usage.py\""
+          }
+        ]
+      }
+    ]
   }
 }

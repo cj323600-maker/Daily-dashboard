@@ -1,0 +1,26 @@
+# [원본 저장소용] 스킬 · 명령 · 플러그인이 main(master)에서 바뀌면 스킬 허브에 동기화를 요청한다.
+# 이 파일을 원본 저장소의 .github/workflows/ 에 넣고, 저장소 비밀값 HUB_DISPATCH_TOKEN을 등록한다.
+name: 스킬 허브 알림
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - ".claude/**"
+      - ".kaa-usage/**"
+      - "**/.claude-plugin/**"
+      - "**/skills/**"
+      - "**/commands/**"
+      - "**/CLAUDE.md"
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report-plugin-dashboard 동기화 요청
+        env:
+          TOKEN: ${{ secrets.HUB_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::HUB_DISPATCH_TOKEN 없음 · 허브는 매일 06:13 정기 동기화로 반영"; exit 0; fi
+          curl -sS -f -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/cj323600-maker/report-plugin-dashboard/dispatches \
+            -d '{"event_type":"source-updated","client_payload":{"repo":"${{ github.repository }}","sha":"${{ github.sha }}"}}'
