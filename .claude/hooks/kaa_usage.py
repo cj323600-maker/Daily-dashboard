@@ -10,7 +10,8 @@
   2. <저장소>/.kaa-usage/<세션 앞 8자리>.jsonl 에 새 기록만 더한다 → 평소 커밋 · 푸시 때 함께 올라가고,
      허브 동기화가 모아 사용 순위에 넣는다.
   3. 같은 세션에 허브(report-plugin-dashboard) 체크아웃이 있으면 10분에 한 번 허브 usage/usage.json에
-     바로 합쳐 푸시한다(실시간 순위). 실패해도 작업은 막지 않는다.
+     바로 합쳐 푸시한다(실시간 순위). 허브에 커밋하지 않은 변경이 있거나 main이 아니면 건드리지 않는다.
+     실패해도 작업은 막지 않는다.
 남기는 것: 시각(한국 시각) · 이름 · 저장소 폴더 이름 · 기록 번호. 프롬프트 · 명령 인자 · 파일 내용 · 사용자 정보는 남기지 않는다.
 """
 import datetime as dt
@@ -78,14 +79,17 @@ def extract(lines):
 
 
 def find_hub(proj):
-    for c in (os.environ.get("KAA_HUB", ""), os.path.join(os.path.dirname(proj), "report-plugin-dashboard"),
+    if "KAA_HUB" in os.environ:  # 지정하면 그곳만 본다(시험 · 다른 위치)
+        c = os.environ["KAA_HUB"]
+        return c if os.path.isfile(os.path.join(c, "tools", "ingest_usage.py")) else ""
+    for c in (os.path.join(os.path.dirname(proj), "report-plugin-dashboard"),
               os.path.expanduser("~/report-plugin-dashboard"), "/home/user/report-plugin-dashboard"):
         if c and os.path.isfile(os.path.join(c, "tools", "ingest_usage.py")):
             return c
     return ""
 
 
-def publish(hub, files):
+def publish(hub, files, proj=""):
     """허브 usage.json에 합쳐 푸시(백그라운드). 충돌하면 원격 기준으로 다시 합친다."""
     stamp = os.path.expanduser("~/.claude/kaa-usage/.last_publish")
     if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 600:
@@ -94,14 +98,19 @@ def publish(hub, files):
     open(stamp, "w").close()
     fl = " ".join(f"'{f}'" for f in files)
     sh = f"""cd '{hub}' || exit 0
-git pull -q --rebase --autostash origin main >/dev/null 2>&1
+# 허브에 작업 중인 변경이 있으면 건드리지 않는다(다음 기회에 반영)
+[ -z "$(git status --porcelain --untracked-files=no)" ] || exit 0
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || exit 0
+git pull -q --rebase origin main >/dev/null 2>&1 || {{ git rebase --abort >/dev/null 2>&1; exit 0; }}
 python3 tools/ingest_usage.py {fl} >/dev/null 2>&1
-git diff --quiet -- usage/usage.json && exit 0
-git add usage/usage.json && git commit -q -m '스킬 사용 기록 자동 반영' -- usage/usage.json >/dev/null 2>&1
+python3 tools/describe_usage.py '{proj}' >/dev/null 2>&1
+git diff --quiet -- usage/usage.json registry/usage_desc.json && exit 0
+git add usage/usage.json registry/usage_desc.json && git commit -q -m '스킬 사용 기록 자동 반영' -- usage/usage.json registry/usage_desc.json >/dev/null 2>&1
 for i in 1 2 3; do git push -q origin HEAD:main >/dev/null 2>&1 && exit 0
-  git fetch -q origin main && git reset -q --soft origin/main && git checkout -q origin/main -- usage/usage.json
-  python3 tools/ingest_usage.py {fl} >/dev/null 2>&1; git add usage/usage.json
-  git commit -q -m '스킬 사용 기록 자동 반영' -- usage/usage.json >/dev/null 2>&1; sleep $((i*3)); done"""
+  git fetch -q origin main && git reset -q --soft origin/main && git checkout -q origin/main -- usage/usage.json registry/usage_desc.json
+  python3 tools/ingest_usage.py {fl} >/dev/null 2>&1; python3 tools/describe_usage.py '{proj}' >/dev/null 2>&1
+  git add usage/usage.json registry/usage_desc.json
+  git commit -q -m '스킬 사용 기록 자동 반영' -- usage/usage.json registry/usage_desc.json >/dev/null 2>&1; sleep $((i*3)); done"""
     subprocess.Popen(["bash", "-c", sh], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -132,7 +141,7 @@ def main():
                 f.write(json.dumps({**r, "repo": repo}, ensure_ascii=False) + "\n")
     hub = find_hub(proj)
     if hub:
-        publish(hub, [path])
+        publish(hub, [path], proj)
     return 0
 
 
