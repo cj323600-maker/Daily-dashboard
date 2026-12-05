@@ -116,7 +116,7 @@
     "meshy-3d-agent@synced": false,
     "mindmap@synced": false,
     "miro@synced": false,
-    "model-builder@synced": false,
+    "model-builder@synced": true,
     "modern-web-guidance@synced": true,
     "mongodb@synced": false,
     "month-end-closer@synced": true,
