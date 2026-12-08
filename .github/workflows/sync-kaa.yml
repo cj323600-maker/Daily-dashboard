@@ -1,0 +1,37 @@
+# 일보(index.html)가 main에 올라올 때마다 KAA 워크스페이스 저장소(kaa-dashboard/kaa-dash-daliy)에도 같이 올린다.
+# 그 저장소는 main에 올라오면 곧바로 운영(kaa.kolonautoauction.com/daily/)에 반영된다.
+# 필요한 것: 이 저장소 비밀값 KAA_SYNC_TOKEN (kaa-dash-daliy에 쓰기 권한이 있는 토큰)
+name: KAA 워크스페이스 일보 연동
+on:
+  push:
+    branches: [main]
+    paths: [index.html]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kaa-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: kaa-dash-daliy에 올리기
+        env:
+          TOKEN: ${{ secrets.KAA_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then echo "::error::비밀값 KAA_SYNC_TOKEN이 없어 연동하지 못했습니다."; exit 1; fi
+          git clone -q --depth 1 "https://x-access-token:${TOKEN}@github.com/kaa-dashboard/kaa-dash-daliy.git" kaa
+          # 글자 · 숫자는 이 저장소 판 그대로, 개발 담당자 추가분(KAA Workspace용 표시 · 왼쪽 메뉴 연동)은 유지
+          python3 -I .github/scripts/kaa_sync.py index.html kaa/index.html
+          cd kaa
+          if git diff --quiet; then echo "바뀐 내용 없음"; exit 0; fi
+          git -C .. log -1 --format='일간 보고 연동: %s' > ../msg.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -q -F ../msg.txt
+          git push -q origin HEAD:main
+          echo "kaa-dash-daliy main 반영 완료"
